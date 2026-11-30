@@ -4833,7 +4833,7 @@ function renderDeliveryQuote(stateMsg){
     box.classList.add('dq-warn');
     if(title) title.textContent = 'Envio';
     if(val) val.textContent = 'Por confirmar';
-    if(detail) detail.textContent = 'Distancia aprox. ' + _deliveryQuote.distanceKm + ' km. Supera el rango automatico de 15 km.';
+    if(detail) detail.textContent = 'Distancia aprox. ' + _deliveryQuote.distanceKm + ' km. Supera el rango automatico de ' + (_deliveryQuote.maxKm || 15) + ' km.';
     return;
   }
   if(title) title.textContent = 'Envio calculado';

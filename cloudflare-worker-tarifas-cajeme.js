@@ -1,7 +1,7 @@
 ﻿const DEFAULT_ORIGIN = 'Antonio Caso #3002, Col. Casa Blanca, Ciudad Obregon, Sonora';
-const MAX_KM = 15;
+const NEW_RATES_START = '2026-12-01';
 
-const TARIFFS = [
+const OLD_TARIFFS = [
   { max: 4, fee: 30 },
   { max: 5, fee: 35 },
   { max: 6, fee: 40 },
@@ -17,7 +17,24 @@ const TARIFFS = [
   { max: 15, fee: 90 },
 ];
 
-const ZONE_EXTRAS = [
+const NEW_TARIFFS = [
+  { max: 4, fee: 35 },
+  { max: 5, fee: 40 },
+  { max: 6, fee: 45 },
+  { max: 7, fee: 50 },
+  { max: 8, fee: 55 },
+  { max: 9, fee: 60 },
+  { max: 9.9, fee: 65 },
+  { max: 10, fee: 70 },
+  { max: 11, fee: 75 },
+  { max: 12, fee: 80 },
+  { max: 13, fee: 85 },
+  { max: 14, fee: 90 },
+  { max: 15, fee: 95 },
+  { max: 16, fee: 100 },
+];
+
+const OLD_ZONE_EXTRAS = [
   { names: ['villa bonita'], fee: 10, label: 'Villa Bonita' },
   { names: ['esperanza'], fee: 10, label: 'Esperanza' },
   { names: ['cocorit', 'cócorit'], fee: 15, label: 'Cocorit' },
@@ -31,6 +48,33 @@ const ZONE_EXTRAS = [
   { names: ['beltrones'], fee: 10, label: 'Beltrones' },
   { names: ['almaneceres', 'amaneceres'], fee: 10, label: 'Almaneceres' },
 ];
+
+const NEW_ZONE_EXTRAS = [
+  { names: ['cocorit', 'cócorit', 'c corit'], fee: 15, label: 'Cocorit' },
+  { names: ['porton', 'portón', 'port n'], fee: 15, label: 'Porton' },
+  { names: ['villa bonita'], fee: 10, label: 'Villa Bonita' },
+  { names: ['esperanza'], fee: 10, label: 'Esperanza' },
+  { names: ['beltrones'], fee: 10, label: 'Beltrones' },
+  { names: ['amaneceres', 'almaneceres'], fee: 10, label: 'Amaneceres' },
+  { names: ['pioneros'], fee: 10, label: 'Pioneros' },
+  { names: ['lomas paraiso', 'lomas paraíso', 'lomas para so'], fee: 5, label: 'Lomas Paraiso' },
+  { names: ['providencia'], fee: 5, label: 'Providencia' },
+  { names: ['unison', 'universidad de sonora'], fee: 5, label: 'Unison' },
+  { names: ['santa catalina'], fee: 5, label: 'Santa Catalina' },
+  { names: ['campo 2', 'campo dos'], fee: 5, label: 'Campo 2' },
+  { names: ['constellations', 'constellation', 'costelletion'], fee: 5, label: 'Constellations' },
+];
+
+function currentRates(now = new Date()) {
+  const parts = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'America/Hermosillo', year: 'numeric', month: '2-digit', day: '2-digit',
+  }).formatToParts(now);
+  const date = Object.fromEntries(parts.map(({ type, value }) => [type, value]));
+  const effective = `${date.year}-${date.month}-${date.day}` >= NEW_RATES_START;
+  return effective
+    ? { tariffs: NEW_TARIFFS, zones: NEW_ZONE_EXTRAS, maxKm: 16 }
+    : { tariffs: OLD_TARIFFS, zones: OLD_ZONE_EXTRAS, maxKm: 15 };
+}
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -73,24 +117,25 @@ export default {
     const distanceKmRaw = distanceMeters / 1000;
     const distanceKm = Math.round(distanceKmRaw * 10) / 10;
 
-    if (distanceKm > MAX_KM) {
+    const rates = currentRates();
+    if (distanceKmRaw > rates.maxKm) {
       return json({
         ok: true,
         overLimit: true,
         distanceMeters,
         distanceKm,
-        maxKm: MAX_KM,
+        maxKm: rates.maxKm,
         fee: null,
         baseFee: null,
         extraFee: 0,
         extraZone: null,
-        message: 'Envio por confirmar: supera 15 km',
+        message: `Envio por confirmar: supera ${rates.maxKm} km`,
         resolvedDestination: geocodeText,
       });
     }
 
-    const baseFee = getBaseFee(distanceKm);
-    const extra = detectZoneExtra(destinationInput + ' ' + geocodeText);
+    const baseFee = getBaseFee(distanceKm, rates.tariffs);
+    const extra = detectZoneExtra(destinationInput + ' ' + geocodeText, rates.zones);
     const extraFee = extra ? extra.fee : 0;
     const fee = baseFee + extraFee;
 
@@ -99,6 +144,7 @@ export default {
       overLimit: false,
       distanceMeters,
       distanceKm,
+      maxKm: rates.maxKm,
       baseFee,
       extraFee,
       extraZone: extra ? extra.label : null,
@@ -135,23 +181,25 @@ function normalize(value) {
     .trim();
 }
 
-function getBaseFee(km) {
-  for (const row of TARIFFS) {
+function getBaseFee(km, tariffs) {
+  for (const row of tariffs) {
     if (km <= row.max) return row.fee;
   }
   return null;
 }
 
-function detectZoneExtra(text) {
+function detectZoneExtra(text, zones) {
   const normalized = normalize(text);
   let match = null;
-  for (const zone of ZONE_EXTRAS) {
+  for (const zone of zones) {
     if (zone.names.some((name) => normalized.includes(normalize(name)))) {
       if (!match || zone.fee > match.fee) match = zone;
     }
   }
   return match;
 }
+
+export { currentRates, getBaseFee, detectZoneExtra };
 
 async function geocodeAddress(address, apiKey) {
   const url = new URL('https://maps.googleapis.com/maps/api/geocode/json');
