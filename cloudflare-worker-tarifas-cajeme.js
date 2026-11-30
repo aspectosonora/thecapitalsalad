@@ -37,12 +37,12 @@ const NEW_TARIFFS = [
 const OLD_ZONE_EXTRAS = [
   { names: ['villa bonita'], fee: 10, label: 'Villa Bonita' },
   { names: ['esperanza'], fee: 10, label: 'Esperanza' },
-  { names: ['cocorit', 'cócorit'], fee: 15, label: 'Cocorit' },
-  { names: ['lomas paraiso', 'lomas paraíso'], fee: 5, label: 'Lomas Paraiso' },
+  { names: ['cocorit', 'cócorit', 'c corit'], fee: 15, label: 'Cocorit' },
+  { names: ['lomas paraiso', 'lomas paraíso', 'lomas para so'], fee: 5, label: 'Lomas Paraiso' },
   { names: ['santa catalina'], fee: 5, label: 'Santa Catalina' },
   { names: ['unison', 'universidad de sonora'], fee: 5, label: 'Unison' },
   { names: ['providencia'], fee: 5, label: 'Providencia' },
-  { names: ['porton', 'portón'], fee: 15, label: 'Porton' },
+  { names: ['porton', 'portón', 'port n'], fee: 15, label: 'Porton' },
   { names: ['campo 2', 'campo dos'], fee: 5, label: 'Campo 2' },
   { names: ['constellation', 'costelletion'], fee: 5, label: 'Constellation' },
   { names: ['beltrones'], fee: 10, label: 'Beltrones' },
@@ -85,6 +85,20 @@ const corsHeaders = {
 
 export default {
   async fetch(request, env) {
+    try {
+      return await handleRequest(request, env);
+    } catch (e) {
+      console.error('Quote worker error:', e && e.message ? e.message : e);
+      return json({
+        ok: false,
+        message: 'Envio por confirmar. No se pudo calcular automaticamente en este momento.',
+        reason: cleanPublicError(e && e.message ? e.message : 'Error interno del cotizador'),
+      }, 200);
+    }
+  }
+};
+
+async function handleRequest(request, env) {
     if (request.method === 'OPTIONS') return new Response(null, { headers: corsHeaders });
     const url = new URL(request.url);
     if (url.pathname !== '/quote' || request.method !== 'POST') {
@@ -151,8 +165,7 @@ export default {
       fee,
       resolvedDestination: geocodeText,
     });
-  }
-};
+}
 
 function json(data, status = 200) {
   return new Response(JSON.stringify(data), {
@@ -167,6 +180,12 @@ function cleanAddress(value) {
 
 function addCityHint(address) {
   const low = normalize(address);
+  if (low.includes('mexico')) return address;
+  if (low.includes('cocorit') || low.includes('c corit') || low.includes('esperanza')) {
+    if (low.includes('sonora')) return `${address}, Mexico`;
+    return `${address}, Cajeme, Sonora, Mexico`;
+  }
+  if (low.includes('sonora')) return `${address}, Mexico`;
   if (low.includes('ciudad obregon') || low.includes('cd obregon') || low.includes('cajeme')) return address;
   return `${address}, Ciudad Obregon, Sonora, Mexico`;
 }
@@ -235,7 +254,21 @@ async function computeRoute(origin, destination, apiKey) {
   });
   const data = await res.json();
   if (!res.ok || !data.routes || !data.routes[0]) {
-    throw new Error((data.error && data.error.message) || 'Routes API sin ruta');
+    const msg = data && data.error
+      ? `${data.error.status || res.status}: ${data.error.message || 'Routes API sin permiso'}`
+      : 'Routes API sin ruta';
+    throw new Error(msg);
   }
   return data.routes[0];
+}
+
+function cleanPublicError(message) {
+  const text = cleanAddress(message);
+  if (/permission|denied|forbidden|403/i.test(text)) {
+    return 'Google Maps no dio permiso para calcular la ruta. Revisa que Routes API este habilitada y permitida para la API key.';
+  }
+  if (/not activated|api is not activated|REQUEST_DENIED/i.test(text)) {
+    return 'Google Maps API no esta activada para esta API key.';
+  }
+  return text.slice(0, 180);
 }
